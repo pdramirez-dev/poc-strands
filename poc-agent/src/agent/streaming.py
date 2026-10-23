@@ -40,7 +40,8 @@ async def stream_chat(agent: Any, lock: asyncio.Lock, message: str) -> AsyncIter
             async with contextlib.aclosing(agent.stream_async(message)) as stream:
                 async for ev in stream:
                     if "data" in ev and isinstance(ev["data"], str):
-                        yield ChatEvent(type="token", data={"text": ev["data"]})
+                        if ev["data"]:  # los pasos de razonamiento llegan como texto vacío
+                            yield ChatEvent(type="token", data={"text": ev["data"]})
                         continue
 
                     use = ev.get("current_tool_use")

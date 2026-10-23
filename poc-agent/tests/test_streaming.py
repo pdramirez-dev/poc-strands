@@ -119,3 +119,9 @@ def test_to_sse_format_is_single_data_line_with_unicode():
 def test_chat_event_rejects_unknown_type():
     with pytest.raises(Exception):
         ChatEvent(type="otro", data={})
+
+
+async def test_empty_text_chunks_are_not_emitted():
+    events = await _collect(_agent([text_turn("", "Hola", "")]))
+    assert [e.type for e in events] == ["token", "done"]
+    assert events[0].data == {"text": "Hola"}

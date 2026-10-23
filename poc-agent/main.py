@@ -1,10 +1,3 @@
-from fastapi import FastAPI
+from src.server.app import create_app
 
-app = FastAPI()
-
-
-@app.get("/")
-def init_agent():
-    return {
-        "Hello":"World"
-    }
+app = create_app()
