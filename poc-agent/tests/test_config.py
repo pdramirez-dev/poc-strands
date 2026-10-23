@@ -12,3 +12,12 @@ def test_env_overrides():
     s = load_settings({"OLLAMA_MODEL": "llama3.1", "OLLAMA_HOST": "http://x:1"})
     assert s.ollama_model == "llama3.1"
     assert s.ollama_host == "http://x:1"
+
+
+def test_settings_is_frozen_pydantic_model():
+    import pytest
+    from pydantic import BaseModel, ValidationError
+    s = load_settings({})
+    assert isinstance(s, BaseModel)
+    with pytest.raises(ValidationError):
+        s.ollama_model = "otro"

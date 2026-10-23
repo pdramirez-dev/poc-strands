@@ -63,7 +63,7 @@ def test_normalize_ticker_rejects_garbage(bad):
 
 def test_get_quote_shape_and_change_pct(fake):
     fake()
-    q = market.get_quote(" aapl")
+    q = market.get_quote(" aapl").model_dump()
     assert q == {
         "symbol": "AAPL",
         "name": "AAPL Inc.",
@@ -83,7 +83,7 @@ def test_get_quote_without_price_raises(fake):
 
 def test_get_history_points_are_dates_and_floats(fake):
     fake(closes=(1.0, 2.5))
-    h = market.get_history("AAPL", period="5d")
+    h = market.get_history("AAPL", period="5d").model_dump()
     assert h["symbol"] == "AAPL" and h["period"] == "5d"
     assert h["points"] == [
         {"date": "2026-10-01", "close": 1.0},
@@ -99,7 +99,7 @@ def test_get_history_empty_raises(fake):
 
 def test_get_fundamentals_fields(fake):
     fake()
-    f = market.get_fundamentals("AAPL")
+    f = market.get_fundamentals("AAPL").model_dump()
     assert f["pe_ratio"] == 20.0 and f["forward_pe"] == 18.0
     assert f["eps"] == 5.5 and f["sector"] == "Technology"
     assert f["profit_margin"] == 0.25 and f["market_cap"] == 1_000_000
@@ -112,7 +112,7 @@ def test_get_news_respects_limit_and_nested_shape(fake):
         for i in range(8)
     ]
     fake(news=items)
-    n = market.get_news("AAPL", limit=3)
+    n = market.get_news("AAPL", limit=3).model_dump()
     assert len(n["items"]) == 3
     assert n["items"][0] == {"title": "t0", "publisher": "P", "link": "http://x/0",
                              "published": "2026-10-01T00:00:00Z"}
@@ -120,12 +120,12 @@ def test_get_news_respects_limit_and_nested_shape(fake):
 
 def test_get_news_empty_is_not_an_error(fake):
     fake(news=[])
-    assert market.get_news("AAPL") == {"symbol": "AAPL", "items": []}
+    assert market.get_news("AAPL").model_dump() == {"symbol": "AAPL", "items": []}
 
 
 def test_get_etf_info_top_holdings(fake):
     fake()
-    e = market.get_etf_info("SPY")
+    e = market.get_etf_info("SPY").model_dump()
     assert e["expense_ratio"] == 0.09 and e["total_assets"] == 5_000_000
     assert e["category"] == "Large Blend"
     assert e["top_holdings"][0] == {"symbol": "NVDA", "name": "NVIDIA Corp", "weight": 0.08}
@@ -140,7 +140,7 @@ def test_compare_tickers_requires_2_to_5(symbols, fake):
 
 def test_compare_tickers_builds_series(fake):
     fake()
-    c = market.compare_tickers(["aapl", "msft"], period="6mo")
+    c = market.compare_tickers(["aapl", "msft"], period="6mo").model_dump()
     assert c["period"] == "6mo"
     assert [q["symbol"] for q in c["quotes"]] == ["AAPL", "MSFT"]
     assert set(c["series"]) == {"AAPL", "MSFT"}
@@ -153,3 +153,11 @@ def test_yfinance_exception_is_wrapped(monkeypatch):
     monkeypatch.setattr(market, "_ticker", boom)
     with pytest.raises(MarketDataError, match="429"):
         market.get_quote("AAPL")
+
+
+def test_results_are_pydantic_models(fake):
+    from pydantic import BaseModel
+    fake()
+    assert isinstance(market.get_quote("AAPL"), BaseModel)
+    assert isinstance(market.get_history("AAPL"), BaseModel)
+    assert isinstance(market.compare_tickers(["A", "B"]), BaseModel)
