@@ -1,9 +1,24 @@
-https://strandsagents.com/docs/user-guide/sdk/quickstart/python/[project]
+[project]
 name = "poc-agent"
 version = "0.1.0"
-description = "Add your description here"
+description = "Agente de inversiones en bolsa con Strands, Ollama y FastAPI"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "fastapi[standard]>=0.161.1",
+    "strands-agents[ollama]>=1.0",
+    "mcp[cli]",
+    "yfinance",
 ]
+
+[dependency-groups]
+dev = [
+    "pytest",
+    "pytest-asyncio",
+    "httpx",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+pythonpath = ["."]
+testpaths = ["tests"]

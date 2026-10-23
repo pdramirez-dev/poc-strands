@@ -1,0 +1,14 @@
+from src.agent.config import load_settings
+
+
+def test_defaults():
+    s = load_settings({})
+    assert s.ollama_host == "http://localhost:11434"
+    assert s.ollama_model == "muse-glimmer:30b"
+    assert s.allowed_origin == "http://localhost:5173"
+
+
+def test_env_overrides():
+    s = load_settings({"OLLAMA_MODEL": "llama3.1", "OLLAMA_HOST": "http://x:1"})
+    assert s.ollama_model == "llama3.1"
+    assert s.ollama_host == "http://x:1"
