@@ -25,8 +25,10 @@ def to_sse(event: ChatEvent) -> str:
     return f"event: {event.type}\ndata: {json.dumps(event.data, ensure_ascii=False)}\n\n"
 
 
-def _parse_result(content: list[dict]) -> Any:
+def _parse_result(content: list[dict], status: str = "success") -> Any:
     text = "".join(block.get("text", "") for block in content)
+    if status == "error":  # la herramienta falló (argumentos inválidos, subproceso caído, timeout)
+        return {"error": text}
     try:
         return json.loads(text)
     except ValueError:
@@ -57,7 +59,7 @@ async def stream_chat(agent: Any, lock: asyncio.Lock, message: str) -> AsyncIter
                                 tid = tr["toolUseId"]
                                 yield ChatEvent(
                                     type="tool_result",
-                                    data={"id": tid, "name": names.get(tid, ""), "result": _parse_result(tr["content"])},
+                                    data={"id": tid, "name": names.get(tid, ""), "result": _parse_result(tr["content"], tr.get("status", "success"))},
                                 )
         except Exception as e:  # el modelo o una herramienta fallaron: se informa al cliente
             yield ChatEvent(type="error", data={"message": str(e) or type(e).__name__})

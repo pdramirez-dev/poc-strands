@@ -70,3 +70,25 @@ describe('DataPanel', () => {
     expect(screen.queryByText(/cap\. de mercado/i)).not.toBeInTheDocument()
   })
 })
+
+describe('DataPanel con resultados malformados', () => {
+  it.each(['get_news', 'get_history', 'compare_tickers', 'get_etf_info', 'get_fundamentals', 'get_quote'])(
+    '%s con {text} no rompe la app y cae al JSON crudo',
+    (name) => {
+      render(<DataPanel items={[{ id: 'x', name, result: { text: 'Tool execution failed: boom' } }]} />)
+      expect(screen.getByText(/Tool execution failed: boom/)).toBeInTheDocument()
+    },
+  )
+
+  it('una tarjeta rota no afecta a las demás', () => {
+    render(
+      <DataPanel
+        items={[
+          { id: 'a', name: 'get_news', result: { text: 'roto' } },
+          { id: 'b', name: 'get_quote', result: quote },
+        ]}
+      />,
+    )
+    expect(screen.getByText('AAPL')).toBeInTheDocument()
+  })
+})

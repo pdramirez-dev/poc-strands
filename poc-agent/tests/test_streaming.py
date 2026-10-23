@@ -125,3 +125,17 @@ async def test_empty_text_chunks_are_not_emitted():
     events = await _collect(_agent([text_turn("", "Hola", "")]))
     assert [e.type for e in events] == ["token", "done"]
     assert events[0].data == {"text": "Hola"}
+
+
+@tool
+def get_broken(symbol: str) -> dict:
+    """Herramienta que falla."""
+    raise ValueError("argumentos inválidos")
+
+
+async def test_failed_tool_result_becomes_error_dict():
+    agent = _agent([tool_turn("tu9", "get_broken", '{"symbol": "X"}'), text_turn("ok")], [get_broken])
+    result = [e for e in await _collect(agent) if e.type == "tool_result"][0]
+    assert result.data["name"] == "get_broken"
+    assert set(result.data["result"]) == {"error"}
+    assert "argumentos inválidos" in result.data["result"]["error"]

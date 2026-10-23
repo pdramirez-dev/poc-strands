@@ -1,9 +1,22 @@
+import { Component, type ReactNode } from 'react'
 import { fmtCompact, fmtNum, fmtPrecise } from '../lib/format'
 import type { PanelItem } from '../state/chatReducer'
 import { PriceChart, type Point } from './PriceChart'
 import { QuoteCard, type Quote } from './QuoteCard'
 
 type Obj = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
+
+const EXPECTED_KEYS: Record<string, string> = {
+  get_quote: 'price',
+  get_history: 'points',
+  compare_tickers: 'quotes',
+  get_fundamentals: 'symbol',
+  get_news: 'items',
+  get_etf_info: 'top_holdings',
+}
+
+/** Un resultado sin la clave principal de su herramienta no se pinta como tarjeta. */
+const shapeOk = (name: string, result: Obj) => !(name in EXPECTED_KEYS) || EXPECTED_KEYS[name] in result
 
 function Body({ name, result }: { name: string; result: Obj }) {
   switch (name) {
@@ -85,6 +98,17 @@ function Body({ name, result }: { name: string; result: Obj }) {
   }
 }
 
+/** Si una tarjeta no puede pintar un resultado inesperado, cae al JSON crudo sin tumbar la app. */
+class CardBoundary extends Component<{ raw: unknown; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+  render() {
+    return this.state.failed ? <pre>{JSON.stringify(this.props.raw, null, 2)}</pre> : this.props.children
+  }
+}
+
 export function DataPanel({ items }: { items: PanelItem[] }) {
   return (
     <aside className="panel" aria-label="Datos consultados">
@@ -97,7 +121,9 @@ export function DataPanel({ items }: { items: PanelItem[] }) {
             {result.error ? (
               <p className="error-text">No se pudo consultar {it.name}: {String(result.error)}</p>
             ) : (
-              <Body name={it.name} result={result} />
+              <CardBoundary raw={it.result}>
+                {shapeOk(it.name, result) ? <Body name={it.name} result={result} /> : <pre>{JSON.stringify(it.result, null, 2)}</pre>}
+              </CardBoundary>
             )}
           </section>
         )
