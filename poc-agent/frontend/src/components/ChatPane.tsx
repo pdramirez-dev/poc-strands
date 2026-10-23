@@ -2,9 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import type { ChatState } from '../state/chatReducer'
 
-type Props = { state: ChatState; onSend: (text: string) => void; onStop: () => void }
+const markdownComponents = {
+  a: (props: React.ComponentProps<'a'>) => <a {...props} target="_blank" rel="noreferrer noopener" />,
+}
 
-export function ChatPane({ state, onSend, onStop }: Props) {
+type Props = { state: ChatState; onSend: (text: string) => void; onStop: () => void; onReset: () => void }
+
+export function ChatPane({ state, onSend, onStop, onReset }: Props) {
   const [draft, setDraft] = useState('')
   const endRef = useRef<HTMLDivElement>(null)
 
@@ -24,6 +28,11 @@ export function ChatPane({ state, onSend, onStop }: Props) {
 
   return (
     <section className="chat">
+      {state.messages.length > 0 && (
+        <div className="chat-toolbar">
+          <button className="link" onClick={onReset}>Nueva conversación</button>
+        </div>
+      )}
       <div className="messages" aria-live="polite">
         {state.messages.length === 0 && (
           <p className="muted empty">Pregunta por acciones o ETFs de EE.UU., por ejemplo: «Compara AAPL y MSFT este año».</p>
@@ -31,7 +40,7 @@ export function ChatPane({ state, onSend, onStop }: Props) {
         {state.messages.map((m, i) =>
           m.role === 'assistant' && !m.text ? null : (
             <div key={i} className={`bubble ${m.role}`}>
-              {m.role === 'assistant' ? <Markdown>{m.text}</Markdown> : m.text}
+              {m.role === 'assistant' ? <Markdown components={markdownComponents}>{m.text}</Markdown> : m.text}
             </div>
           ),
         )}

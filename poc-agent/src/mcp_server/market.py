@@ -19,6 +19,8 @@ from src.mcp_server.schemas import (
 )
 
 _TICKER_RE = re.compile(r"^[A-Z][A-Z0-9.\-]{0,9}$")
+_PERIODS = ("1d", "5d", "1mo", "3mo", "6mo", "1y", "2y", "5y", "10y", "ytd", "max")
+_INTERVALS = ("1d", "1wk", "1mo")
 
 
 class MarketDataError(ValueError):
@@ -57,7 +59,12 @@ def normalize_ticker(symbol: str) -> str:
     s = (symbol or "").strip().upper()
     if not _TICKER_RE.match(s):
         raise MarketDataError(f"Ticker inválido: {symbol!r}")
-    return s
+    return s.replace(".", "-")  # Yahoo usa BRK-B, no BRK.B
+
+
+def _check_choice(name: str, value: str, allowed: tuple[str, ...]) -> None:
+    if value not in allowed:
+        raise MarketDataError(f"{name} no soportado: {value!r}. Valores soportados: {', '.join(allowed)}")
 
 
 def _points(symbol: str, period: str, interval: str = "1d") -> list[HistoryPoint]:
@@ -94,6 +101,8 @@ def get_quote(symbol: str) -> Quote:
 @_wrap
 def get_history(symbol: str, period: str = "1y", interval: str = "1d") -> History:
     symbol = normalize_ticker(symbol)
+    _check_choice("period", period, _PERIODS)
+    _check_choice("interval", interval, _INTERVALS)
     return History(symbol=symbol, period=period, points=_points(symbol, period, interval))
 
 
@@ -101,9 +110,7 @@ def get_history(symbol: str, period: str = "1y", interval: str = "1d") -> Histor
 def get_fundamentals(symbol: str) -> Fundamentals:
     symbol = normalize_ticker(symbol)
     info = _ticker(symbol).info or {}
-    if not info:
-        raise MarketDataError(f"Sin fundamentales para {symbol}")
-    return Fundamentals(
+    result = Fundamentals(
         symbol=symbol,
         name=info.get("shortName"),
         pe_ratio=_num(info.get("trailingPE")),
@@ -114,6 +121,9 @@ def get_fundamentals(symbol: str) -> Fundamentals:
         profit_margin=_num(info.get("profitMargins")),
         sector=info.get("sector"),
     )
+    if all(v is None for k, v in result if k != "symbol"):
+        raise MarketDataError(f"Sin fundamentales para {symbol}")
+    return result
 
 
 def _news_item(raw: dict) -> NewsItem:
@@ -147,7 +157,7 @@ def get_etf_info(symbol: str) -> EtfInfo:
         ]
     except Exception:
         pass  # no es un ETF o yfinance no trae composición: se devuelve sin posiciones
-    return EtfInfo(
+    result = EtfInfo(
         symbol=symbol,
         name=info.get("shortName"),
         expense_ratio=_num(info.get("netExpenseRatio") or info.get("annualReportExpenseRatio")),
@@ -155,13 +165,17 @@ def get_etf_info(symbol: str) -> EtfInfo:
         category=info.get("category"),
         top_holdings=holdings,
     )
+    if all(not v for k, v in result if k != "symbol"):
+        raise MarketDataError(f"Sin datos de ETF para {symbol}")
+    return result
 
 
 @_wrap
 def compare_tickers(symbols: list[str], period: str = "1y") -> Comparison:
-    if not 2 <= len(symbols) <= 5:
-        raise MarketDataError("compare_tickers requiere entre 2 y 5 símbolos")
-    norm = [normalize_ticker(s) for s in symbols]
+    _check_choice("period", period, _PERIODS)
+    norm = list(dict.fromkeys(normalize_ticker(s) for s in symbols))  # sin duplicados, en orden
+    if not 2 <= len(norm) <= 5:
+        raise MarketDataError("compare_tickers requiere entre 2 y 5 símbolos distintos")
     return Comparison(
         period=period,
         quotes=[get_quote(s) for s in norm],

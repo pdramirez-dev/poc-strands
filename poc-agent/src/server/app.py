@@ -16,7 +16,7 @@ from src.agent.streaming import stream_chat, to_sse
 
 class ChatRequest(BaseModel):
     session_id: str = Field(min_length=1, max_length=64)
-    message: str = Field(min_length=1)
+    message: str = Field(min_length=1, max_length=4000)
 
     @field_validator("session_id", "message", mode="after")
     @classmethod

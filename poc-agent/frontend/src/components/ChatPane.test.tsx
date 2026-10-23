@@ -8,8 +8,9 @@ const base = (over: Partial<ChatState> = {}): ChatState => ({ ...initialState, .
 function setup(state: ChatState) {
   const onSend = vi.fn()
   const onStop = vi.fn()
-  render(<ChatPane state={state} onSend={onSend} onStop={onStop} />)
-  return { onSend, onStop }
+  const onReset = vi.fn()
+  render(<ChatPane state={state} onSend={onSend} onStop={onStop} onReset={onReset} />)
+  return { onSend, onStop, onReset }
 }
 
 describe('ChatPane', () => {
@@ -57,5 +58,24 @@ describe('ChatPane', () => {
   it('cuando llega texto deja de mostrar Pensando…', () => {
     setup(base({ streaming: true, messages: [{ role: 'user', text: 'hola' }, { role: 'assistant', text: 'Hola' }] }))
     expect(screen.queryByText(/pensando/i)).not.toBeInTheDocument()
+  })
+
+  it('los enlaces del asistente abren en una pestaña nueva', () => {
+    setup(base({ messages: [{ role: 'user', text: 'x' }, { role: 'assistant', text: 'Mira [la nota](http://a.com/n)' }] }))
+    const link = screen.getByRole('link', { name: 'la nota' })
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(link).toHaveAttribute('rel', expect.stringContaining('noreferrer'))
+  })
+
+  it('muestra Nueva conversación solo cuando hay mensajes y la dispara al hacer clic', () => {
+    const empty = setup(base())
+    expect(screen.queryByRole('button', { name: /nueva conversación/i })).not.toBeInTheDocument()
+    expect(empty.onReset).not.toHaveBeenCalled()
+  })
+
+  it('Nueva conversación llama a onReset', () => {
+    const { onReset } = setup(base({ messages: [{ role: 'user', text: 'x' }] }))
+    fireEvent.click(screen.getByRole('button', { name: /nueva conversación/i }))
+    expect(onReset).toHaveBeenCalled()
   })
 })

@@ -13,7 +13,7 @@ class FakeFunds:
 
 
 class FakeTicker:
-    def __init__(self, symbol, closes=(100.0, 110.0), info=None, news=None, empty=False):
+    def __init__(self, symbol, closes=(100.0, 110.0), info=None, news=None, empty=False, funds=True):
         self.symbol = symbol
         self._closes = closes
         self._empty = empty
@@ -34,7 +34,8 @@ class FakeTicker:
             "category": "Large Blend",
         }
         self.news = news if news is not None else []
-        self.funds_data = FakeFunds()
+        if funds:
+            self.funds_data = FakeFunds()
 
     def history(self, period="1y", interval="1d"):
         if self._empty:
@@ -161,3 +162,45 @@ def test_results_are_pydantic_models(fake):
     assert isinstance(market.get_quote("AAPL"), BaseModel)
     assert isinstance(market.get_history("AAPL"), BaseModel)
     assert isinstance(market.compare_tickers(["A", "B"]), BaseModel)
+
+
+def test_normalize_ticker_converts_dot_class_shares_to_yahoo_dash():
+    assert market.normalize_ticker("brk.b") == "BRK-B"
+
+
+def test_get_etf_info_without_any_data_raises(fake):
+    fake(info={"quoteType": "NONE"}, funds=False)
+    with pytest.raises(MarketDataError, match="ZZZZ"):
+        market.get_etf_info("ZZZZ")
+
+
+def test_get_fundamentals_with_only_empty_fields_raises(fake):
+    fake(info={"quoteType": "NONE"})
+    with pytest.raises(MarketDataError, match="ZZZZ"):
+        market.get_fundamentals("ZZZZ")
+
+
+@pytest.mark.parametrize("kwargs", [{"interval": "1h"}, {"interval": "5m"}, {"period": "50y"}, {"period": "../x"}])
+def test_get_history_rejects_unsupported_period_or_interval(kwargs, fake):
+    fake()
+    with pytest.raises(MarketDataError, match="soportad"):
+        market.get_history("AAPL", **kwargs)
+
+
+def test_get_history_accepts_documented_values(fake):
+    fake()
+    for period in ("1d", "5d", "1mo", "3mo", "6mo", "1y", "2y", "5y", "10y", "ytd", "max"):
+        for interval in ("1d", "1wk", "1mo"):
+            assert market.get_history("AAPL", period=period, interval=interval).period == period
+
+
+def test_compare_tickers_rejects_unsupported_period(fake):
+    fake()
+    with pytest.raises(MarketDataError, match="soportad"):
+        market.compare_tickers(["AAPL", "MSFT"], period="50y")
+
+
+def test_compare_tickers_dedupes_symbols(fake):
+    fake()
+    with pytest.raises(MarketDataError):
+        market.compare_tickers(["AAPL", "aapl"])

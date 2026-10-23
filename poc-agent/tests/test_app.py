@@ -103,3 +103,12 @@ async def test_default_lifespan_loads_the_six_mcp_tools():
         assert set(agent.tool_names) == {
             "get_quote", "get_history", "get_fundamentals", "get_news", "get_etf_info", "compare_tickers"
         }
+
+
+async def test_message_over_4000_chars_is_422_and_4000_is_ok():
+    app = create_app(_store(text_turn("ok")))
+    async with _client(app) as c:
+        too_long = await c.post("/chat/stream", json={"session_id": "s1", "message": "x" * 4001})
+        ok = await c.post("/chat/stream", json={"session_id": "s1", "message": "x" * 4000})
+    assert too_long.status_code == 422
+    assert ok.status_code == 200

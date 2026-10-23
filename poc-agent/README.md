@@ -25,6 +25,7 @@ ollama pull muse-glimmer:30b   # ~18 GB; si el tag cambió, usa el de la página
 |---|---|---|
 | `OLLAMA_HOST` | `http://localhost:11434` | Servidor de Ollama |
 | `OLLAMA_MODEL` | `muse-glimmer:30b` | Modelo (debe soportar tool-calling) |
+| `OLLAMA_TIMEOUT` | `300` | Segundos máximos de espera a Ollama |
 | `ALLOWED_ORIGIN` | `http://localhost:5173` | Origen permitido por CORS |
 | `VITE_API_URL` | `http://localhost:8000` | URL del backend (frontend) |
 
@@ -78,5 +79,7 @@ cd frontend && npm test          # frontend
 ## Limitaciones
 
 - `yfinance` no es una API oficial: puede fallar o limitar peticiones.
-- Las sesiones viven en memoria: se pierden al reiniciar el servidor.
+- Las sesiones viven en memoria (máximo 100; se expulsa la menos reciente) y se pierden al reiniciar el servidor.
+- Cada carga de la página empieza una conversación nueva; el botón «Nueva conversación» también la reinicia.
+- Mensajes de hasta 4000 caracteres.
 - Los modelos grandes pueden tardar en "pensar" antes de responder.

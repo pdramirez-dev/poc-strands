@@ -6,6 +6,7 @@ def test_defaults():
     assert s.ollama_host == "http://localhost:11434"
     assert s.ollama_model == "muse-glimmer:30b"
     assert s.allowed_origin == "http://localhost:5173"
+    assert s.ollama_timeout == 300.0
 
 
 def test_env_overrides():
@@ -21,3 +22,7 @@ def test_settings_is_frozen_pydantic_model():
     assert isinstance(s, BaseModel)
     with pytest.raises(ValidationError):
         s.ollama_model = "otro"
+
+
+def test_timeout_env_override():
+    assert load_settings({"OLLAMA_TIMEOUT": "45"}).ollama_timeout == 45.0

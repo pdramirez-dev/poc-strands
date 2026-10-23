@@ -6,7 +6,11 @@ from src.agent.prompt import SYSTEM_PROMPT
 
 
 def build_agent(settings: Settings, tools: list) -> Agent:
-    model = OllamaModel(host=settings.ollama_host, model_id=settings.ollama_model)
+    model = OllamaModel(
+        host=settings.ollama_host,
+        model_id=settings.ollama_model,
+        ollama_client_args={"timeout": settings.ollama_timeout},
+    )
     return Agent(
         model=model,
         tools=tools,
