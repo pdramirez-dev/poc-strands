@@ -1,0 +1,155 @@
+import pandas as pd
+import pytest
+
+from src.mcp_server import market
+from src.mcp_server.market import MarketDataError
+
+
+class FakeFunds:
+    top_holdings = pd.DataFrame(
+        {"Name": ["NVIDIA Corp", "Apple Inc"], "Holding Percent": [0.08, 0.07]},
+        index=pd.Index(["NVDA", "AAPL"], name="Symbol"),
+    )
+
+
+class FakeTicker:
+    def __init__(self, symbol, closes=(100.0, 110.0), info=None, news=None, empty=False):
+        self.symbol = symbol
+        self._closes = closes
+        self._empty = empty
+        self.info = info if info is not None else {
+            "shortName": f"{symbol} Inc.",
+            "currentPrice": 110.0,
+            "previousClose": 100.0,
+            "currency": "USD",
+            "marketCap": 1_000_000,
+            "trailingPE": 20.0,
+            "forwardPE": 18.0,
+            "trailingEps": 5.5,
+            "dividendYield": 0.5,
+            "profitMargins": 0.25,
+            "sector": "Technology",
+            "netExpenseRatio": 0.09,
+            "totalAssets": 5_000_000,
+            "category": "Large Blend",
+        }
+        self.news = news if news is not None else []
+        self.funds_data = FakeFunds()
+
+    def history(self, period="1y", interval="1d"):
+        if self._empty:
+            return pd.DataFrame()
+        idx = pd.date_range("2026-10-01", periods=len(self._closes), freq="D", tz="America/New_York")
+        return pd.DataFrame({"Close": list(self._closes)}, index=idx)
+
+
+@pytest.fixture
+def fake(monkeypatch):
+    def install(**kw):
+        monkeypatch.setattr(market, "_ticker", lambda s: FakeTicker(s, **kw))
+    return install
+
+
+def test_normalize_ticker_cleans_case_and_spaces():
+    assert market.normalize_ticker(" aapl ") == "AAPL"
+    assert market.normalize_ticker("brk-b") == "BRK-B"
+
+
+@pytest.mark.parametrize("bad", ["../x", "", "   ", "A" * 11, "AA PL", "1ABC"])
+def test_normalize_ticker_rejects_garbage(bad):
+    with pytest.raises(MarketDataError):
+        market.normalize_ticker(bad)
+
+
+def test_get_quote_shape_and_change_pct(fake):
+    fake()
+    q = market.get_quote(" aapl")
+    assert q == {
+        "symbol": "AAPL",
+        "name": "AAPL Inc.",
+        "price": 110.0,
+        "change": 10.0,
+        "change_pct": 10.0,
+        "currency": "USD",
+        "market_cap": 1_000_000,
+    }
+
+
+def test_get_quote_without_price_raises(fake):
+    fake(info={"shortName": "X"})
+    with pytest.raises(MarketDataError):
+        market.get_quote("ZZZZ")
+
+
+def test_get_history_points_are_dates_and_floats(fake):
+    fake(closes=(1.0, 2.5))
+    h = market.get_history("AAPL", period="5d")
+    assert h["symbol"] == "AAPL" and h["period"] == "5d"
+    assert h["points"] == [
+        {"date": "2026-10-01", "close": 1.0},
+        {"date": "2026-10-02", "close": 2.5},
+    ]
+
+
+def test_get_history_empty_raises(fake):
+    fake(empty=True)
+    with pytest.raises(MarketDataError):
+        market.get_history("ZZZZ")
+
+
+def test_get_fundamentals_fields(fake):
+    fake()
+    f = market.get_fundamentals("AAPL")
+    assert f["pe_ratio"] == 20.0 and f["forward_pe"] == 18.0
+    assert f["eps"] == 5.5 and f["sector"] == "Technology"
+    assert f["profit_margin"] == 0.25 and f["market_cap"] == 1_000_000
+
+
+def test_get_news_respects_limit_and_nested_shape(fake):
+    items = [
+        {"content": {"title": f"t{i}", "provider": {"displayName": "P"},
+                     "canonicalUrl": {"url": f"http://x/{i}"}, "pubDate": "2026-10-01T00:00:00Z"}}
+        for i in range(8)
+    ]
+    fake(news=items)
+    n = market.get_news("AAPL", limit=3)
+    assert len(n["items"]) == 3
+    assert n["items"][0] == {"title": "t0", "publisher": "P", "link": "http://x/0",
+                             "published": "2026-10-01T00:00:00Z"}
+
+
+def test_get_news_empty_is_not_an_error(fake):
+    fake(news=[])
+    assert market.get_news("AAPL") == {"symbol": "AAPL", "items": []}
+
+
+def test_get_etf_info_top_holdings(fake):
+    fake()
+    e = market.get_etf_info("SPY")
+    assert e["expense_ratio"] == 0.09 and e["total_assets"] == 5_000_000
+    assert e["category"] == "Large Blend"
+    assert e["top_holdings"][0] == {"symbol": "NVDA", "name": "NVIDIA Corp", "weight": 0.08}
+
+
+@pytest.mark.parametrize("symbols", [["AAPL"], ["A", "B", "C", "D", "E", "F"]])
+def test_compare_tickers_requires_2_to_5(symbols, fake):
+    fake()
+    with pytest.raises(MarketDataError):
+        market.compare_tickers(symbols)
+
+
+def test_compare_tickers_builds_series(fake):
+    fake()
+    c = market.compare_tickers(["aapl", "msft"], period="6mo")
+    assert c["period"] == "6mo"
+    assert [q["symbol"] for q in c["quotes"]] == ["AAPL", "MSFT"]
+    assert set(c["series"]) == {"AAPL", "MSFT"}
+    assert c["series"]["AAPL"][0]["close"] == 100.0
+
+
+def test_yfinance_exception_is_wrapped(monkeypatch):
+    def boom(_):
+        raise RuntimeError("429 Too Many Requests")
+    monkeypatch.setattr(market, "_ticker", boom)
+    with pytest.raises(MarketDataError, match="429"):
+        market.get_quote("AAPL")
