@@ -73,7 +73,7 @@ export async function* streamChat(
       body: JSON.stringify({ session_id: sessionId, message }),
       signal,
     })
-  } catch (e) {
+  } catch {
     if (signal?.aborted) return
     yield { type: 'error', message: 'No se pudo conectar con el servidor.' }
     return
@@ -84,7 +84,7 @@ export async function* streamChat(
   }
   try {
     yield* parseSSE(res.body)
-  } catch (e) {
+  } catch {
     if (signal?.aborted) return
     yield { type: 'error', message: 'Se interrumpió la conexión con el servidor.' }
   }
