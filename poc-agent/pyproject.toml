@@ -1,0 +1,9 @@
+https://strandsagents.com/docs/user-guide/sdk/quickstart/python/[project]
+name = "poc-agent"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi[standard]>=0.161.1",
+]
