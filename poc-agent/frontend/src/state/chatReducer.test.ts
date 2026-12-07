@@ -61,6 +61,12 @@ describe('chatReducer', () => {
     expect(s.error).toBeUndefined()
   })
 
+  it('el aviso de una respuesta parcial permanece junto al texto al enviar otra pregunta', () => {
+    let s = ev(send(initialState, 'hola'), { type: 'token', text: 'parcial' })
+    s = ev(s, { type: 'error', message: 'Respuesta incompleta' })
+    expect(send(s, 'otra').messages[1]).toEqual({ role: 'assistant', text: 'parcial', error: 'Respuesta incompleta' })
+  })
+
   it('reset vuelve al estado inicial', () => {
     expect(chatReducer(send(initialState, 'x'), { type: 'reset' })).toEqual(initialState)
   })

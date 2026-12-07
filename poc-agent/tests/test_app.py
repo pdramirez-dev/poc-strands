@@ -1,7 +1,9 @@
+import asyncio
 import json
 
 import httpx
 import pytest
+from fastapi.responses import StreamingResponse
 from strands import Agent
 
 from src.agent.sessions import SessionStore
@@ -84,25 +86,76 @@ async def test_same_session_keeps_history():
     async with _client(app) as c:
         for msg in ("a", "b"):
             await c.post("/chat/stream", json={"session_id": "s1", "message": msg})
-    agent, _ = store.get("s1")
-    assert [m["role"] for m in agent.messages] == ["user", "assistant", "user", "assistant"]
+    with store.reserve("s1") as session:
+        assert [m["role"] for m in session.agent.messages] == ["user", "assistant", "user", "assistant"]
 
 
 async def test_message_is_stripped_before_reaching_agent():
     store = _store(text_turn("ok"))
     async with _client(create_app(store)) as c:
         await c.post("/chat/stream", json={"session_id": "s1", "message": "  hola  "})
-    agent, _ = store.get("s1")
-    assert agent.messages[0]["content"][0]["text"] == "hola"
+    with store.reserve("s1") as session:
+        assert session.agent.messages[0]["content"][0]["text"] == "hola"
 
 
 async def test_default_lifespan_loads_the_six_mcp_tools():
     app = create_app()
     async with app.router.lifespan_context(app):
-        agent, _ = app.state.store.get("s1")
-        assert set(agent.tool_names) == {
-            "get_quote", "get_history", "get_fundamentals", "get_news", "get_etf_info", "compare_tickers"
-        }
+        with app.state.store.reserve("s1") as session:
+            assert set(session.agent.tool_names) == {
+                "get_quote", "get_history", "get_fundamentals", "get_news", "get_etf_info", "compare_tickers"
+            }
+
+
+async def test_overlapping_requests_preserve_history_before_first_token(monkeypatch):
+    store = SessionStore(lambda: Agent(model=ScriptedModel([text_turn("primero"), text_turn("segundo")]),
+                                       callback_handler=None), max_sessions=1)
+    ready, resume = asyncio.Event(), asyncio.Event()
+    stream_response = StreamingResponse.stream_response
+
+    async def delay_first_response(response, send):
+        if not ready.is_set():
+            ready.set()
+            await resume.wait()
+        await stream_response(response, send)
+
+    monkeypatch.setattr(StreamingResponse, "stream_response", delay_first_response)
+    async with asyncio.timeout(5), _client(create_app(store)) as client:
+        async def post(session):
+            response = await client.post("/chat/stream", json={"session_id": session, "message": "hola"})
+            return _parse(response.text)[0]
+
+        async with asyncio.TaskGroup() as tasks:
+            first = tasks.create_task(post("s1"))
+            await ready.wait()
+            await post("s2")
+            resume.set()
+        assert first.result() == ("token", {"text": "primero"})
+        assert await post("s1") == ("token", {"text": "segundo"})
+
+
+async def test_cancel_after_first_token_closes_stream_and_releases_session(monkeypatch):
+    store = _store(text_turn("texto"))
+    ready = asyncio.Event()
+
+    async def stall_after_token(response, send):
+        await anext(response.body_iterator)
+        ready.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(StreamingResponse, "stream_response", stall_after_token)
+    async with asyncio.timeout(5), _client(create_app(store)) as client:
+        task = asyncio.create_task(client.post("/chat/stream", json={"session_id": "s1", "message": "hola"}))
+        try:
+            await ready.wait()
+            with store.reserve("s1") as session:
+                assert session.lock.locked()
+        finally:
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        assert session.reservations == 0
+        assert not session.lock.locked()
 
 
 async def test_message_over_4000_chars_is_422_and_4000_is_ok():

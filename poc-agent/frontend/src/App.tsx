@@ -19,7 +19,6 @@ export default function App() {
       if (ctrl.signal.aborted) break
       dispatch({ type: 'event', event })
     }
-    if (!ctrl.signal.aborted) dispatch({ type: 'stop' })
   }, [])
 
   const stop = useCallback(() => {

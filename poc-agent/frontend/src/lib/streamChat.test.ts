@@ -35,6 +35,29 @@ describe('streamChat', () => {
     expect(await collect(streamChat('s1', 'hola'))).toEqual([{ type: 'error', message: 'El servidor respondió 422.' }])
   })
 
+  it('conserva el fragmento y avisa si el cuerpo termina antes de done', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(sseBody('event: token\ndata: {"text":"parcial"}\n\n'))))
+    expect(await collect(streamChat('s1', 'hola'))).toEqual([
+      { type: 'token', text: 'parcial' },
+      { type: 'error', message: expect.stringContaining('Respuesta incompleta') },
+    ])
+  })
+
+  it('un error del servidor termina el turno una sola vez', async () => {
+    const body = sseBody('event: error\ndata: {"message":"Error del modelo"}\n\nevent: done\ndata: {}\n\n')
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(body)))
+    expect(await collect(streamChat('s1', 'hola'))).toEqual([{ type: 'error', message: 'Error del modelo' }])
+  })
+
+  it('detener después del primer fragmento no marca la respuesta como error', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(sseBody('event: token\ndata: {"text":"hola"}\n\n'))))
+    const ctrl = new AbortController()
+    const events = streamChat('s1', 'hola', ctrl.signal)
+    expect((await events.next()).value).toEqual({ type: 'token', text: 'hola' })
+    ctrl.abort()
+    expect(await collect(events)).toEqual([])
+  })
+
   it('si el servidor no responde se convierte en evento error', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
     const events = await collect(streamChat('s1', 'hola'))

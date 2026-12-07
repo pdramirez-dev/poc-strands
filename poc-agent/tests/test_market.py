@@ -125,7 +125,7 @@ def test_get_news_empty_is_not_an_error(fake):
 
 
 def test_get_etf_info_top_holdings(fake):
-    fake()
+    fake(info={"quoteType": "ETF", "netExpenseRatio": 0.09, "totalAssets": 5_000_000, "category": "Large Blend"})
     e = market.get_etf_info("SPY").model_dump()
     assert e["expense_ratio"] == 0.09 and e["total_assets"] == 5_000_000
     assert e["category"] == "Large Blend"
@@ -172,6 +172,29 @@ def test_get_etf_info_without_any_data_raises(fake):
     fake(info={"quoteType": "NONE"}, funds=False)
     with pytest.raises(MarketDataError, match="ZZZZ"):
         market.get_etf_info("ZZZZ")
+
+
+def test_get_etf_info_rejects_equity_even_with_fund_metadata(fake):
+    fake(info={"quoteType": "EQUITY", "shortName": "Apple", "totalAssets": 100})
+    with pytest.raises(MarketDataError, match="AAPL es una acción"):
+        market.get_etf_info("AAPL")
+
+
+def test_name_alone_is_not_etf_data(fake):
+    fake(info={"shortName": "Un fondo", "quoteType": "ETF"}, funds=False)
+    with pytest.raises(MarketDataError, match="Sin datos de ETF para SPY"):
+        market.get_etf_info("SPY")
+
+
+def test_holdings_without_instrument_type_cannot_identify_an_etf(fake):
+    fake(info={"shortName": "Un fondo", "totalAssets": 100})
+    with pytest.raises(MarketDataError, match="No se pudo confirmar"):
+        market.get_etf_info("TEST")
+
+
+def test_zero_expense_is_valid_partial_etf_data(fake):
+    fake(info={"quoteType": "ETF", "netExpenseRatio": 0, "annualReportExpenseRatio": 1}, funds=False)
+    assert market.get_etf_info("SPY").expense_ratio == 0
 
 
 def test_get_fundamentals_with_only_empty_fields_raises(fake):

@@ -1,7 +1,9 @@
 import sys
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator
+from contextlib import aclosing, asynccontextmanager
+from typing import Annotated
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from mcp import StdioServerParameters, stdio_client
@@ -11,7 +13,7 @@ from strands.tools.mcp import MCPClient
 from src.agent.config import load_settings
 from src.agent.factory import build_agent
 from src.agent.sessions import SessionStore
-from src.agent.streaming import stream_chat, to_sse
+from src.agent.streaming import ChatEvent, stream_chat, to_sse
 
 
 class ChatRequest(BaseModel):
@@ -59,16 +61,17 @@ def create_app(store: SessionStore | None = None) -> FastAPI:
     def health() -> dict:
         return {"status": "ok"}
 
+    async def chat_events(req: ChatRequest) -> AsyncIterator[AsyncIterator[ChatEvent]]:
+        with app.state.store.reserve(req.session_id) as session:
+            async with aclosing(stream_chat(session.agent, session.lock, req.message)) as events:
+                yield events
+
     @app.post("/chat/stream")
-    async def chat_stream(req: ChatRequest) -> StreamingResponse:
-        agent, lock = app.state.store.get(req.session_id)
-
-        async def sse():
-            async for event in stream_chat(agent, lock, req.message):
-                yield to_sse(event)
-
+    async def chat_stream(
+        events: Annotated[AsyncIterator[ChatEvent], Depends(chat_events, scope="request")],
+    ) -> StreamingResponse:
         return StreamingResponse(
-            sse(),
+            (to_sse(event) async for event in events),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )

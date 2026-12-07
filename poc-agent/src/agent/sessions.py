@@ -1,32 +1,45 @@
 import asyncio
 from collections import OrderedDict
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, field
 from typing import Any
 
 
-class SessionStore:
-    """Un agente y un lock por session_id, creados de forma perezosa.
+@dataclass
+class Session:
+    agent: Any
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    reservations: int = 0
 
-    Guarda como máximo `max_sessions`: al pasarse expulsa la menos reciente que no esté
-    en uso (lock tomado), para que la memoria no crezca sin límite.
-    """
+
+class SessionStore:
+    """Las sesiones reservadas, incluso en espera del lock, conservan su agente."""
 
     def __init__(self, agent_factory: Callable[[], Any], max_sessions: int = 100):
         self._factory = agent_factory
         self._max = max_sessions
-        self._sessions: OrderedDict[str, tuple[Any, asyncio.Lock]] = OrderedDict()
+        self._sessions: OrderedDict[str, Session] = OrderedDict()
 
-    def get(self, session_id: str) -> tuple[Any, asyncio.Lock]:
-        if session_id in self._sessions:
-            self._sessions.move_to_end(session_id)
-        else:
-            self._sessions[session_id] = (self._factory(), asyncio.Lock())
+    @contextmanager
+    def reserve(self, session_id: str) -> Iterator[Session]:
+        if session_id not in self._sessions:
+            self._sessions[session_id] = Session(self._factory())
+        session = self._sessions[session_id]
+        self._sessions.move_to_end(session_id)
+        session.reservations += 1
+        try:
             self._evict()
-        return self._sessions[session_id]
+            yield session
+        finally:
+            session.reservations -= 1
+            self._evict()
 
     def _evict(self) -> None:
-        for sid in list(self._sessions):
+        if len(self._sessions) <= self._max:
+            return
+        for sid, session in list(self._sessions.items()):
             if len(self._sessions) <= self._max:
                 return
-            if not self._sessions[sid][1].locked() and sid != next(reversed(self._sessions)):
+            if session.reservations == 0:
                 del self._sessions[sid]

@@ -76,10 +76,18 @@ uv run pytest                    # backend (sin red ni Ollama)
 cd frontend && npm test          # frontend
 ```
 
+Desde `poc-agent/`, puedes evaluar un modelo instalado en Ollama con tres conversaciones y datos de mercado fijos:
+
+```bash
+OLLAMA_MODEL=qwen3-coder:30b uv run pytest -q evals/test_ollama.py
+```
+
+La evaluación usa las seis herramientas MCP de la aplicación y comprueba qué herramienta se ejecutó y qué respondió el agente al pedir un precio, una cotización ausente y una comparación.
+
 ## Limitaciones
 
 - `yfinance` no es una API oficial: puede fallar o limitar peticiones.
-- Las sesiones viven en memoria (máximo 100; se expulsa la menos reciente) y se pierden al reiniciar el servidor.
+- Las sesiones viven en memoria y se pierden al reiniciar el servidor. Se conservan hasta 100. Si más de 100 sesiones tienen peticiones en curso, se mantienen hasta que terminan o se cancelan. Se expulsan primero las sesiones libres menos recientes.
 - Cada carga de la página empieza una conversación nueva; el botón «Nueva conversación» también la reinicia.
 - Mensajes de hasta 4000 caracteres.
 - Los modelos grandes pueden tardar en "pensar" antes de responder.

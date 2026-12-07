@@ -63,6 +63,11 @@ describe('parseSSE', () => {
     expect(await collect(body)).toEqual([{ type: 'token', text: 'ñ' }])
   })
 
+  it('reconoce CRLF incluso si cada byte llega por separado', async () => {
+    const events = await collect(streamOf(...'event: done\r\ndata: {}\r\n\r\n'))
+    expect(events).toEqual([{ type: 'done' }])
+  })
+
   it('mapea error', async () => {
     const events = await collect(streamOf('event: error\ndata: {"message": "boom"}\n\n'))
     expect(events).toEqual([{ type: 'error', message: 'boom' }])

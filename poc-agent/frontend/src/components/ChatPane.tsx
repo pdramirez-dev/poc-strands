@@ -41,6 +41,7 @@ export function ChatPane({ state, onSend, onStop, onReset }: Props) {
           m.role === 'assistant' && !m.text ? null : (
             <div key={i} className={`bubble ${m.role}`}>
               {m.role === 'assistant' ? <Markdown components={markdownComponents}>{m.text}</Markdown> : m.text}
+              {m.error && <div role="alert" className="error">{m.error}</div>}
             </div>
           ),
         )}

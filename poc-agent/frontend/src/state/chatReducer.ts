@@ -1,6 +1,6 @@
 import type { ChatEvent } from '../lib/sse'
 
-export type Message = { role: 'user' | 'assistant'; text: string }
+export type Message = { role: 'user' | 'assistant'; text: string; error?: string }
 export type PanelItem = { id: string; name: string; result: unknown }
 export type RunningTool = { id: string; name: string }
 
@@ -58,8 +58,18 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         }
         case 'done':
           return { ...state, streaming: false, running: [] }
-        case 'error':
+        case 'error': {
+          const last = state.messages.at(-1)
+          if (last?.role === 'assistant' && last.text) {
+            return {
+              ...state,
+              messages: [...state.messages.slice(0, -1), { ...last, error: e.message }],
+              streaming: false,
+              running: [],
+            }
+          }
           return { ...state, streaming: false, running: [], error: e.message }
+        }
       }
     }
   }

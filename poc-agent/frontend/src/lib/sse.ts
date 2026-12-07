@@ -46,7 +46,7 @@ export async function* parseSSE(body: ReadableStream<Uint8Array>): AsyncGenerato
   try {
     for (;;) {
       const { value, done } = await reader.read()
-      buffer += decoder.decode(value, { stream: !done }).replace(/\r\n/g, '\n')
+      buffer = (buffer + decoder.decode(value, { stream: !done })).replace(/\r\n/g, '\n')
       let sep: number
       while ((sep = buffer.indexOf('\n\n')) !== -1) {
         const event = parseFrame(buffer.slice(0, sep))
@@ -56,6 +56,7 @@ export async function* parseSSE(body: ReadableStream<Uint8Array>): AsyncGenerato
       if (done) break
     }
   } finally {
+    await reader.cancel().catch(() => {})
     reader.releaseLock()
   }
 }
@@ -83,9 +84,15 @@ export async function* streamChat(
     return
   }
   try {
-    yield* parseSSE(res.body)
+    for await (const event of parseSSE(res.body)) {
+      if (signal?.aborted) return
+      yield event
+      if (event.type === 'done' || event.type === 'error') return
+    }
   } catch {
-    if (signal?.aborted) return
-    yield { type: 'error', message: 'Se interrumpió la conexión con el servidor.' }
+    // Un error de lectura y un cierre prematuro dejan el mismo turno incompleto.
+  }
+  if (!signal?.aborted) {
+    yield { type: 'error', message: 'Respuesta incompleta. Se interrumpió la conexión con el servidor.' }
   }
 }

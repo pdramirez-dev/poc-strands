@@ -148,6 +148,11 @@ def get_etf_info(symbol: str) -> EtfInfo:
     symbol = normalize_ticker(symbol)
     t = _ticker(symbol)
     info = t.info or {}
+    quote_type = info.get("quoteType")
+    if quote_type == "EQUITY":
+        raise MarketDataError(f"{symbol} es una acción. La ficha de ETF solo está disponible para fondos cotizados.")
+    if quote_type != "ETF":
+        raise MarketDataError(f"No se pudo confirmar que {symbol} sea un ETF (tipo: {quote_type or 'desconocido'}).")
     holdings = []
     try:
         th = t.funds_data.top_holdings
@@ -156,16 +161,19 @@ def get_etf_info(symbol: str) -> EtfInfo:
             for sym, row in th.iterrows()
         ]
     except Exception:
-        pass  # no es un ETF o yfinance no trae composición: se devuelve sin posiciones
+        pass  # La composición puede faltar incluso cuando hay comisión o activos.
+    expense_ratio = _num(info.get("netExpenseRatio"))
+    if expense_ratio is None:
+        expense_ratio = _num(info.get("annualReportExpenseRatio"))
     result = EtfInfo(
         symbol=symbol,
         name=info.get("shortName"),
-        expense_ratio=_num(info.get("netExpenseRatio") or info.get("annualReportExpenseRatio")),
+        expense_ratio=expense_ratio,
         total_assets=info.get("totalAssets"),
         category=info.get("category"),
         top_holdings=holdings,
     )
-    if all(not v for k, v in result if k != "symbol"):
+    if result.expense_ratio is None and result.total_assets is None and not result.category and not holdings:
         raise MarketDataError(f"Sin datos de ETF para {symbol}")
     return result
 
